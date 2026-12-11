@@ -1,0 +1,33 @@
+name: AnyRouter API 自动签到
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/anyrouter-api-checkin.yml
+      - .github/scripts/anyrouter_checkin.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anyrouter-api-checkin
+  cancel-in-progress: false
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: 查询并确认今日签到
+        env:
+          ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
+          ANYROUTER_CHECKIN_TOKEN: ${{ secrets.ANYROUTER_CHECKIN_TOKEN }}
+        run: python3 .github/scripts/anyrouter_checkin.py
