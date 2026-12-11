@@ -60,6 +60,10 @@ def request(method, auth):
 			raise ValueError(f'签到接口返回 HTTP {response.status}。')
 		media_type = response.headers.get_content_type()
 		if media_type != 'application/json' and not media_type.endswith('+json'):
+			if media_type == 'text/html':
+				page = response.read(16384).lower()
+				if any(marker in page for marker in (b'challenge-platform', b'acw_sc__', b'cdn_sec_tc', b'captcha')):
+					raise ValueError('AnyRouter 返回了浏览器安全验证页。')
 			raise ValueError('签到接口返回网页或非 JSON 响应，请到 AnyRouter 控制台查看。')
 		try:
 			payload = json.loads(response.read(512 * 1024))
@@ -86,7 +90,12 @@ def checked_in_today(auth):
 
 def check_in(account):
 	auth = auth_headers(account)
-	if checked_in_today(auth):
+	try:
+		already_checked = checked_in_today(auth)
+	except ValueError as error:
+		method = '个人访问令牌' if 'Authorization' in auth else 'session'
+		raise ValueError(f'签到前查询失败（{method}）。{error}') from None
+	if already_checked:
 		return '今日已签到。'
 	request('POST', auth)
 	if not checked_in_today(auth):
