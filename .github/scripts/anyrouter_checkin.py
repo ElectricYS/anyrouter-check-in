@@ -58,17 +58,22 @@ def request(method, auth):
 			raise ValueError(f'HTTP {response.status}，请检查账号授权和站点访问要求。')
 		if response.status != 200:
 			raise ValueError(f'签到接口返回 HTTP {response.status}。')
-		media_type = response.headers.get_content_type()
-		if media_type != 'application/json' and not media_type.endswith('+json'):
-			if media_type == 'text/html':
-				page = response.read(16384).lower()
-				if any(marker in page for marker in (b'challenge-platform', b'acw_sc__', b'cdn_sec_tc', b'captcha')):
-					raise ValueError('AnyRouter 返回了浏览器安全验证页。')
-			raise ValueError('签到接口返回网页或非 JSON 响应，请到 AnyRouter 控制台查看。')
+		limit = 512 * 1024
+		body = response.read(limit + 1)
+		if len(body) > limit:
+			raise ValueError('签到响应超过大小限制。')
 		try:
-			payload = json.loads(response.read(512 * 1024))
-		except ValueError:
-			raise ValueError('无法解析签到接口的 JSON 响应。') from None
+			payload = json.loads(body)
+		except (ValueError, RecursionError):
+			if not body.strip():
+				raise ValueError('HTTP 200，签到接口返回了空响应。') from None
+			prefix = body[:16384].lstrip().lower()
+			if prefix.startswith(b'<') or response.headers.get_content_type() == 'text/html':
+				markers = (b'challenge-platform', b'acw_sc__', b'cdn_sec_tc', b'captcha', b'verify you are human')
+				if any(marker in prefix for marker in markers):
+					raise ValueError('AnyRouter 返回了浏览器安全验证页。') from None
+				raise ValueError('HTTP 200，签到接口返回了网页，无法读取签到记录。') from None
+			raise ValueError('HTTP 200，签到响应正文无法解析为 JSON。') from None
 	except (OSError, HTTPException):
 		raise ValueError('连接签到接口失败，请稍后查看当日签到记录。') from None
 	finally:
